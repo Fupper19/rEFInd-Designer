@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=rEFInd Designer
+Comment=Tilpas opstartsmenuens baggrund, ikoner og ventetid
+Exec=/usr/bin/refind-designer
+Icon=refind-designer
+Terminal=false
+Categories=Settings;

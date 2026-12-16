@@ -1,0 +1,7 @@
+[Unit]
+Description=rEFInd Designer - næste baggrund
+After=local-fs.target
+ConditionPathExists=/var/lib/refind-designer/rotate
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/refind-designer/service.py rotate

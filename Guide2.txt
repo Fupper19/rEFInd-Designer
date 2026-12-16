@@ -1,0 +1,50 @@
+rEFInd Designer 2.0.0  |  Linux Mint 22
+
+Pak ZIP-filen ud. Dobbeltklik på rEFIndDesigner2.deb og vælg Installer
+eller Opgrader. Behold version 1.0 installeret indtil opgraderingen.
+Luk det gamle vindue før du åbner rEFInd Designer fra Mint-menuen.
+
+Kom i gang
+Klik på Find rEFInd og godkend. Vælg den rigtige installation, hvis der
+er flere. Prøv først en baggrund og lad opstartsvalgene være uændrede.
+Klik på Gem ændringer, kontrollér listen, godkend og genstart selv.
+
+Design
+Vælg en af seks baggrunde, eller brug et billede på under 50 megapixel.
+Billedet beskæres centralt til 1920 × 1200. Justér lysstyrken og vælg
+ikonstørrelse. Systemikoner hentes fra rEFInds egen icons-mappe.
+Forhåndsvisningen viser tre eksempler og gengiver ikke den aktive menu.
+Klik eller tryk på en tast for at forlade fuld skærm.
+Gem tema opretter en .rdt-fil med dine designvalg og evt. eget billede.
+Vælg konkrete designværdier hvis temaet skal kunne genbruges på andre
+computere. Opstartsvalg gemmes ikke i temaet.
+Skift ved hver Mint-start forbereder næste billede, når Mint starter.
+Det kræver systemd og en monteret EFI-partition. Vælg en fast baggrund
+for at stoppe det. Start af andre systemer skifter ikke billedet.
+
+Opstart
+Standardvalg matcher tekst i rEFInds menupunkt. Brug eksempelvis Mint
+via Ubuntu hvis posten indeholder ubuntu. 0 sekunder venter på dit valg.
+Registrering søger efter kendte EFI-filer på den valgte partition.
+MacOS på APFS, Linux-kerner, manuelle poster og andre diske kan mangle.
+Skjul gælder kun de viste filstier. Det sletter ingen opstartsfiler.
+Identiske stier på andre diske kan også blive skjult. Behold altid en
+kendt fungerende startmulighed. Et fund beviser ikke, at systemet starter.
+Brug kun opløsninger der understøttes af firmwaren. Ved tvivl behold
+den aktuelle opløsning. En forkert indstilling kan give sort skærm.
+
+Historik
+Fortryd seneste ændring, vælg en af ti daterede kopier eller gendan
+grundopsætningen. Den første kopi fra version 1.0 bevares. Appen
+kontrollerer egne indstillinger og afviser samtidige ændringer.
+Den validerer ikke eksterne temaer, firmware eller hele refind.conf.
+Kopier ligger i /var/lib/refind-designer/. Designfiler og egne billeder
+kan blive liggende i rd-design-v1 på EFI-partitionen efter gendannelse
+eller afinstallation. Undgå private billeder. Gendan før afinstallation.
+Har du et problem, kan du kopiere seneste fejl fra Historik.
+Opdateringsknappen søger i Fupper19/rEFInd-Designer på GitHub.
+Den kan først hente en udgivelse, når projektet er offentliggjort.
+Installation af en fremtidig opdatering foregår manuelt.
+
+Understøtter eksisterende rEFInd i EFI/refind eller EFI/BOOT på FAT
+monteret under /boot/efi, /efi eller /boot. Installerer ingen bootloader.
