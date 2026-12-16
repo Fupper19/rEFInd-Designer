@@ -5,7 +5,21 @@ from PIL import Image,ImageOps,ImageDraw,ImageFont
 import json,subprocess,threading
 from pathlib import Path
 BASE=Path(__file__).parent
-def preview(bg,icons,time,size=128,label=True,large=False):
+SLOTS={'linuxmint':'Linux Mint','mac':'macOS','win8':'Windows','linux':'Linux','ubuntu':'Ubuntu','debian':'Debian','fedora':'Fedora'}
+def read_icon(path):
+    with Image.open(path) as src:
+        if src.width*src.height>16000000:raise ValueError('Vælg et billede på højst 16 megapixel.')
+        im=ImageOps.exif_transpose(src).convert('RGBA')
+        if not im.getbbox():raise ValueError('Ikonet er helt gennemsigtigt.')
+        return ImageOps.pad(im,(128,128),Image.Resampling.LANCZOS,color=(0,0,0,0))
+def decode_set(values):
+    result={}
+    for k,data in values.items():
+        raw=base64.b64decode(data,validate=True)
+        if k not in SLOTS or len(raw)!=65536 or not any(raw[3::4]):raise ValueError('Ugyldigt ikon i tema.')
+        result[k]=Image.frombytes('RGBA',(128,128),raw)
+    return result
+def preview(bg,icons,time,size=128,label=True,large=False,custom=None):
     scale=2 if large else 1
     im=bg.resize((560*scale,350*scale),Image.Resampling.LANCZOS)
     draw=ImageDraw.Draw(im,'RGBA')
@@ -14,7 +28,7 @@ def preview(bg,icons,time,size=128,label=True,large=False):
     draw.rounded_rectangle((x-2*side-gap,y-side//2-gap,x+2*side+gap,y+side//2+gap+(26*scale if label else 0)),20*scale,(9,22,44,154))
     for i,name in enumerate(('linuxmint','mac','win8')):
         path=BASE/icons/('os_'+name+'.png') if icons in ('light','dark') else BASE/('sample-'+name+'.png')
-        tile=Image.open(path).resize((side,side),Image.Resampling.LANCZOS)
+        tile=((custom or {}).get(name) or Image.open(path)).resize((side,side),Image.Resampling.LANCZOS)
         im.paste(tile,(x+(i-1)*(side+gap)-side//2,y-side//2),tile)
     font=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',14*scale)
     if label:draw.text((x,y+side//2+19*scale),'Linux Mint   ·   '+(str(time)+' sek.' if time else 'Manuelt valg'),anchor='mm',font=font,fill='white')
@@ -36,13 +50,13 @@ initial=[('keep','Behold nuværende'),('original','Brug oprindelig')]
 def pairs(v):return [(x,x) for x in v]
 class Window(Gtk.Window):
     def __init__(self):
-        super().__init__(title='rEFInd Designer 2.0')
+        super().__init__(title='rEFInd Designer 2.1')
         self.set_icon_name('refind-designer');self.connect('destroy',Gtk.main_quit)
-        self.photo=None;self.items=[];self.controls={};self.hidden=None;self.ready=False
-        self.report='rEFInd Designer 2.0.0 · Ingen fejl registreret'
+        self.custom={};self.thumbs={};self.photo=None;self.items=[];self.controls={};self.hidden=None;self.ready=False
+        self.report='rEFInd Designer 2.1.0 · Ingen fejl registreret'
         root=stack();self.add(root)
         bar=row();root.add(bar)
-        title=label('');title.set_markup('<span size="x-large" weight="bold">rEFInd Designer</span>   2.0')
+        title=label('');title.set_markup('<span size="x-large" weight="bold">rEFInd Designer</span>   2.1')
         bar.pack_start(title,True,True,0)
         switch=Gtk.CheckButton(label='Mørkt tema')
         settings=Gtk.Settings.get_default()
@@ -52,9 +66,18 @@ class Window(Gtk.Window):
         self.targets=Gtk.ComboBoxText();self.targets.append_text('Prøvevisning  ·  Vælg Find rEFInd for at hente dine indstillinger');self.targets.set_active(0)
         root.add(self.targets)
         mid=row();root.add(mid)
-        book=Gtk.Notebook();book.set_size_request(320,388);mid.add(book)
+        book=Gtk.Notebook();book.set_size_request(390,410);mid.add(book)
         design,boot,backup=stack(),stack(),stack()
         for tab,text in [(design,'Design'),(boot,'Opstart'),(backup,'Historik')]:book.append_page(tab,Gtk.Label(label=text))
+        panel=stack();book.insert_page(panel,Gtk.Label(label='Ikoner'),1)
+        panel.add(label('Vælg et billede til hvert ønsket system.'))
+        for key,title in SLOTS.items():
+            line=row();panel.add(line)
+            thumb=Gtk.Image();thumb.set_size_request(34,34);self.thumbs[key]=thumb;line.add(thumb)
+            line.pack_start(label(title),True,True,0)
+            line.add(button('Vælg …',lambda w,k=key:self.edit_icon(k)))
+            remove=button('Fjern',lambda w,k=key:self.edit_icon(k,True));line.add(remove)
+        panel.add(label('Mint kan også bruge Ubuntu- eller Linux-ikonet.'))
         def field(panel,key,title,options):
             w=combo(initial+options);self.controls[key]=w
             panel.add(label(title));panel.add(w);w.connect('changed',self.refresh);return w
@@ -63,7 +86,7 @@ class Window(Gtk.Window):
         self.light=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,20,160,1);self.light.set_value(100)
         self.light.connect('value-changed',self.refresh)
         design.add(label('Lysstyrke i procent'));design.add(self.light)
-        self.icons=field(design,'icons_dir','Ikoner',[('system','rEFInds systemikoner'),('light','Lyse bogstavikoner'),('dark','Mørke bogstavikoner')])
+        self.icons=field(design,'icons_dir','Ikoner',[('custom','Egne ikoner'),('system','rEFInds systemikoner'),('light','Lyse bogstavikoner'),('dark','Mørke bogstavikoner')])
         field(design,'big_icon_size','Ikonstørrelse i pixel',pairs('64 96 128 160 192 256'.split()))
         field(boot,'default_selection','Standardvalg i menuen',[('+','Sidst valgte system'),('ubuntu','Mint via Ubuntu'),('vmlinuz','Linux-kernen')]+pairs(['Linux','Microsoft','Windows','macOS','Debian','Fedora']))
         field(boot,'resolution','Skærmopløsning',pairs('1024x768 1280x800 1440x900 1920x1080 1920x1200 2560x1600'.split()))
@@ -91,6 +114,22 @@ class Window(Gtk.Window):
         self.save.get_style_context().add_class('suggested-action');bottom.add(self.save)
         self.enabled.connect('toggled',self.refresh);self.timer.connect('value-changed',self.refresh)
         self.targets.connect('changed',self.selected);self.ready=True;self.refresh();self.show_all()
+    def edit_icon(self,key,remove=False):
+        if remove:
+            if key not in self.custom:return
+            del self.custom[key]
+        else:
+            d=Gtk.FileChooserDialog(title='Ikon til '+SLOTS[key],transient_for=self,action=Gtk.FileChooserAction.OPEN)
+            d.add_buttons('Annuller',Gtk.ResponseType.CANCEL,'Åbn',Gtk.ResponseType.OK)
+            f=Gtk.FileFilter();f.set_name('PNG, JPEG, WebP, BMP og ICO')
+            for ext in ['png','jpg','jpeg','webp','bmp','ico']:
+                f.add_pattern('*.'+ext);f.add_pattern('*.'+ext.upper())
+            d.add_filter(f);path=d.get_filename() if d.run()==Gtk.ResponseType.OK else None;d.destroy()
+            if not path:return
+            try:self.custom[key]=read_icon(path)
+            except Exception as e:self.message('Kunne ikke åbne ikonet',str(e));return
+        self.icons.set_active_id('custom' if self.custom else 'original')
+        self.refresh()
     def current(self):
         i=self.targets.get_active()
         return self.items[i] if i>=0 and self.items else {}
@@ -98,6 +137,7 @@ class Window(Gtk.Window):
         rec=self.current()
         if not rec:return
         self.ready=False;self.hidden=None
+        self.custom=decode_set(rec.get("custom",{}))
         for w in self.controls.values():w.set_active(0)
         self.light.set_value(100);self.enabled.set_active(False);self.timer.set_value(rec['time'])
         self.copies.remove_all()
@@ -109,12 +149,17 @@ class Window(Gtk.Window):
         return ImageEnhance.Brightness(im).enhance(self.light.get_value()/100) if self.light.get_sensitive() else im
     def render(self,large=False):
         size=self.controls['big_icon_size'].get_active_id()
-        return preview(self.background(),self.icons.get_active_id(),self.timer.get_value_as_int(),int(size) if size.isdigit() else 128,self.controls['hideui'].get_active_id()!='label',large)
+        return preview(self.background(),self.icons.get_active_id(),self.timer.get_value_as_int(),int(size) if size.isdigit() else 128,self.controls['hideui'].get_active_id()!='label',large,self.custom if self.icons.get_active_id()=='custom' or (self.icons.get_active_id()=='keep' and self.current().get('custom')) else {})
     def refresh(self,*_):
         if not self.ready:return
         rec=self.current();t=self.theme.get_active_id()
         self.light.set_sensitive(t not in ('keep','original','cycle'))
         self.timer.set_sensitive(self.enabled.get_active())
+        for key,thumb in self.thumbs.items():
+            if key in self.custom:
+                data=self.custom[key].resize((32,32),Image.Resampling.LANCZOS).tobytes()
+                thumb.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data),GdkPixbuf.Colorspace.RGB,True,8,32,32,128))
+            else:thumb.set_from_icon_name('image-missing-symbolic',Gtk.IconSize.BUTTON)
         self.image.set_from_pixbuf(self.render())
         self.save.set_sensitive(bool(rec) and (t!='photo' or self.photo is not None))
         self.restore.set_sensitive(bool(rec.get('backup')))
@@ -149,7 +194,7 @@ class Window(Gtk.Window):
             try:
                 with urllib.request.urlopen('https://api.github.com/repos/Fupper19/rEFInd-Designer/releases/latest',timeout=10) as r:tag=json.load(r)['tag_name']
                 m=re.fullmatch(r'v?(\d+)\.(\d+)\.(\d+)',tag)
-                if m and tuple(map(int,m.groups()))<=(2,0,0):GLib.idle_add(self.message,'Opdatering','Du har allerede nyeste version.')
+                if m and tuple(map(int,m.groups()))<=(2,1,0):GLib.idle_add(self.message,'Opdatering','Du har allerede nyeste version.')
                 else:GLib.idle_add(self.offer,tag)
             except Exception as e:GLib.idle_add(self.message,'Kunne ikke hente udgivelsen','Kontrollér forbindelsen. Projektet har muligvis endnu ingen offentlig udgivelse.\n'+str(e))
         threading.Thread(target=work,daemon=True).start()
@@ -165,18 +210,25 @@ class Window(Gtk.Window):
             keys=('theme','icons_dir','big_icon_size','hideui')
             if save:
                 cfg={k:self.controls[k].get_active_id() for k in keys}
+                if cfg['icons_dir']=='custom' or (cfg['icons_dir']=='keep' and self.current().get('custom')):
+                    if not self.custom:raise ValueError('Vælg et ikon under Ikoner.')
+                    cfg['icons_dir']='custom'
+                    cfg['custom']={k:base64.b64encode(im.tobytes()).decode() for k,im in self.custom.items()}
                 cfg['light']=int(self.light.get_value())
                 if cfg['theme']=='photo':
                     if self.photo is None:raise ValueError('Vælg et billede først.')
                     cfg['pixels']=base64.b64encode(self.photo.tobytes()).decode()
                 Path(path).write_text(json.dumps(cfg));self.status.set_text('Tema gemt')
             else:
-                if Path(path).stat().st_size>10000000:raise ValueError('For stor fil.')
+                if Path(path).stat().st_size>11000000:raise ValueError('For stor fil.')
                 cfg=json.loads(Path(path).read_text())
                 for k in keys:
                     if cfg[k] not in [r[1] for r in self.controls[k].get_model()]:raise ValueError('Ugyldigt tema.')
                 level=int(cfg['light'])
+                newicons=decode_set(cfg.get('custom',{}))
+                if cfg['icons_dir']=='custom' and not newicons:raise ValueError('Temaet mangler ikoner.')
                 if cfg['theme']=='photo':self.photo=Image.frombytes('RGB',(1920,1200),base64.b64decode(cfg['pixels']))
+                self.custom=newicons or decode_set(self.current().get("custom",{}))
                 for k in keys:self.controls[k].set_active_id(cfg[k])
                 self.light.set_value(level);self.refresh();self.status.set_text('Tema indlæst til forhåndsvisning')
         except Exception as e:self.message('Temafejl',str(e))
@@ -211,6 +263,11 @@ class Window(Gtk.Window):
             if 'resolution' in opts and opts['resolution']!='original':body+='\nBrug kun en opløsning som firmwaren understøtter.'
             if opts.get('theme')=='photo' or (self.light.get_sensitive() and self.light.get_value()!=100):
                 raw=self.background().tobytes();opts['theme']='photo';body+='\nLysstyrke · %d %%'%self.light.get_value()
+            if opts.get('icons_dir')=='custom':
+                if not self.custom:self.message('Vælg et ikon','Åbn fanen Ikoner og vælg mindst ét billede.');return
+                opts['custom']=list(self.custom)
+                raw=b''.join(im.tobytes() for im in self.custom.values())+(raw or b'')
+                body+='\n'+', '.join(SLOTS[k] for k in self.custom)
             if not opts:self.message('Ingen ændringer','Vælg mindst én ny indstilling.');return
             args.append(json.dumps(opts))
         if self.message('Gendan kopi?' if copy else 'Gem med sikkerhedskopi?',rec['path']+'/refind.conf\n\n'+body,True):self.runjob(args,raw)
@@ -229,7 +286,7 @@ class Window(Gtk.Window):
     def done(self,op,result,error):
         self.set_sensitive(True)
         if error:
-            self.report="rEFInd Designer 2.0.0 · "+op+"\n"+error
+            self.report="rEFInd Designer 2.1.0 · "+op+"\n"+error
             self.status.set_text('Handlingen blev afbrudt');self.message('Kunne ikke gennemføre',error)
         elif op=='scan':
             self.targets.remove_all();self.items=result

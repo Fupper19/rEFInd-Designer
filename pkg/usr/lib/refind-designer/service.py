@@ -51,12 +51,21 @@ def detected(p):
     if (p.parent.parent/'System/Library/CoreServices/boot.efi').is_file():groups['macOS']=['/System/Library/CoreServices/boot.efi']
     return {k:v for k,v in groups.items() if v}
 def history(back):return sorted(back.parent.glob(back.stem+'-*.conf'),reverse=True)
+import base64
+NAMES={'linuxmint':['linuxmint','mint'],'mac':['mac','macos','osx'],'win8':['win','win8','win10','win11'],'linux':['linux'],'ubuntu':['ubuntu'],'debian':['debian'],'fedora':['fedora']}
+def icon_cache(block):
+    match=re.search(rb'(?m)^icons_dir rd-design-v1/(set-[0-9a-f]{24})$',block)
+    if match:
+        f=STATE/match[1].decode()
+        if f.is_file() and f.stat().st_size<700000 and digest(f.read_bytes())[:24]==f.name[4:]:
+            return json.loads(f.read_bytes())
+    return {}
 def info(p):
     data,orig,b,back=snapshot(p)
     m=re.findall(rb'(?im)^[ \t]*timeout[ \t=]+([0-9]{1,3})\b',data)
     systems=detected(p)
     hidden=[k for k,paths in systems.items() if any(path.encode() in b for path in paths)]
-    return dict(hidden=hidden,path=str(p),sha=digest(data),backup=back.exists(),time=int(m[-1]) if m else 20,systems=systems,copies=[x.name.split('-')[-1][:-5] for x in history(back)],rotation=b'/cycle.png' in b)
+    return dict(custom=icon_cache(b),hidden=hidden,path=str(p),sha=digest(data),backup=back.exists(),time=int(m[-1]) if m else 20,systems=systems,copies=[x.name.split('-')[-1][:-5] for x in history(back)],rotation=b'/cycle.png' in b)
 def rotate(p):
     if not info(p)['rotation']:return
     f=p/'rd-design-v1'/'cycle.png'
@@ -88,6 +97,22 @@ def apply(p,sha,action,params,stream):
             key,_,val=line.decode().partition(' ')
             check(key in [*rules,'banner','banner_scale','dont_scan_files'] and val and key not in old,'Ukendt ændring i appens indstillinger.')
             old[key]=val
+        custom=opts.pop('custom',[])
+        if opts.get('icons_dir')=='custom':
+            check(isinstance(custom,list) and 0<len(custom)<=len(NAMES) and len(set(custom))==len(custom) and all(k in NAMES for k in custom),'Ugyldigt ikonsæt.')
+            cache={}
+            for key in custom:
+                pixels=stream.read(65536)
+                check(len(pixels)==65536 and any(pixels[3::4]),'Ikon mangler eller er helt gennemsigtigt.')
+                cache[key]=base64.b64encode(pixels).decode()
+            payload=json.dumps(cache,sort_keys=True).encode()
+            name='set-'+digest(payload)[:24]
+            rules['icons_dir']['custom']='rd-design-v1/'+name
+            for key in custom:
+                out=io.BytesIO()
+                Image.frombytes('RGBA',(128,128),base64.b64decode(cache[key])).save(out,'PNG')
+                for alias in NAMES[key]:files[name+'/os_'+alias+'.png']=out.getvalue()
+            if opts.get('theme')!='photo':check(not stream.read(1),'Ekstra ikondata.')
         check(set(opts)<=set(rules)|{'theme','hidden'},'Ukendt indstilling.')
         for key,allowed in rules.items():
             value=opts.get(key,'keep')
@@ -128,6 +153,7 @@ def apply(p,sha,action,params,stream):
     check(not folder.exists() or (folder/'.designer').is_file(),'Designmappen er allerede i brug.')
     check(shutil.disk_usage(p).free>sum(map(len,files.values()))+len(new)+4*1024**2,'Der mangler plads på EFI-partitionen.')
     if not back.exists():atomic(back,orig)
+    if action=='save' and opts.get('icons_dir')=='custom':atomic(STATE/('set-'+digest(payload)[:24]),payload)
     if files:
         folder.mkdir(exist_ok=True);atomic(folder/'.designer',b'1')
         for name,content in files.items():
